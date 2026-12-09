@@ -1,6 +1,13 @@
 // ---------------------------------------------------------------
 // Shapes as plain records. A shape is
-//   { verts, facePolygons, solidName, solidScale, faceColors, dualCentre }
+//   { verts, facePolygons, solidName, solidScale, faceColors, dualCentre,
+//     dualOf, hiddenFaces }
+// hiddenFaces: null, or one flag per face of facePolygons - faces that
+// are switched off in the inventory. They stay part of the shape (so
+// they can be switched back on) but aren't drawn, exported, or used by
+// any operation that builds a new shape (see visibleOnly).
+// dualOf: for a shape made by taking a dual (and only repainted since),
+// the shape it is the dual of, so taking the dual again returns it.
 // - the same fields as the scene state above. Every operation turns one
 // shape into a new one without touching the scene (see actions.js), so
 // the same operation can be replayed on another universe's shape.
@@ -30,6 +37,31 @@ function cloneShape(shape) {
         ? shape.facePolygons.map(() => null)
         : [],
     dualCentre: shape.dualCentre ? shape.dualCentre.clone() : null,
+    // colours don't change the geometry, so a repainted dual keeps its link
+    dualOf: shape.dualOf || null,
+    hiddenFaces: shape.hiddenFaces ? shape.hiddenFaces.slice() : null,
+  };
+}
+
+// The shape as it is seen: switched-off faces (and points only they
+// used) dropped. Returns the shape itself when nothing is hidden.
+function visibleOnly(shape) {
+  const hidden = shape.hiddenFaces;
+  if (!shape.facePolygons || !hidden || !hidden.some((h) => h)) return shape;
+  const keep = shape.facePolygons.map((_, i) => i).filter((i) => !hidden[i]);
+  const pruned = pruneUnusedVertices(
+    shape.verts,
+    keep.map((i) => shape.facePolygons[i]),
+  );
+  return {
+    verts: pruned.vertices,
+    facePolygons: pruned.faces,
+    solidName: null,
+    solidScale: shape.solidScale,
+    faceColors: keep.map((i) => shape.faceColors[i] || null),
+    dualCentre: shape.dualCentre ? shape.dualCentre.clone() : null,
+    dualOf: null,
+    hiddenFaces: null,
   };
 }
 
@@ -109,6 +141,7 @@ function geometryForShape(shape) {
       shape.verts,
       shape.facePolygons,
       shape.faceColors,
+      shape.hiddenFaces,
     );
   }
   if (shape.solidName) {
@@ -133,6 +166,7 @@ function showShape(shape) {
   currentSolidName = s.solidName;
   currentSolidScale = s.solidScale;
   faceColors = s.faceColors;
+  currentHiddenFaces = s.hiddenFaces;
   dualCentre = s.dualCentre;
   rebuildVertexSpheres(currentVerts);
   hideAllVertexSpheres();
@@ -152,4 +186,5 @@ function showShape(shape) {
   reorderBtn.textContent = "Reorder Convex Hull";
   infoDiv.textContent = "Drag to rotate · Scroll to zoom";
   updateUndoRedoButtons();
+  renderComponentList();
 }

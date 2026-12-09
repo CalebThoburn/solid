@@ -144,11 +144,13 @@ function faceEdgeLines(geometry) {
   return geo;
 }
 
-function geometryFromFacePolygons(vertices, facePolygons, colors) {
+// hidden: optional flag per face; those faces aren't drawn (triFace
+// still numbers faces by their place in facePolygons).
+function geometryFromFacePolygons(vertices, facePolygons, colors, hidden) {
   const triangles = [];
   const triFace = []; // which polygon face each rendered triangle belongs to
   facePolygons.forEach((poly, fi) => {
-    if (poly.length < 3) return;
+    if (poly.length < 3 || (hidden && hidden[fi])) return;
     polygonToTriangleVerts(vertices, poly).forEach((tri) => {
       triangles.push(tri);
       triFace.push(fi);
@@ -187,8 +189,8 @@ function geometryFromFacePolygons(vertices, facePolygons, colors) {
   // each side once, even where two faces share it
   const outline = [];
   const drawn = new Set();
-  facePolygons.forEach((poly) => {
-    if (poly.length < 3) return;
+  facePolygons.forEach((poly, fi) => {
+    if (poly.length < 3 || (hidden && hidden[fi])) return;
     poly.forEach((a, i) => {
       const b = poly[(i + 1) % poly.length];
       const key = a < b ? a + "_" + b : b + "_" + a;
@@ -210,6 +212,7 @@ function renderCurrentShape() {
       solidName: currentSolidName,
       solidScale: currentSolidScale,
       faceColors,
+      hiddenFaces: currentHiddenFaces,
     }),
   );
 }

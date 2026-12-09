@@ -158,7 +158,7 @@ truncBtn.addEventListener("click", () => {
   const src = truncationSource(
     shape.verts,
     shape.faces,
-    currentFacePolygons ? faceColors.slice() : null,
+    shape.colors,
   );
   const probe = truncatePolyhedron(src.verts, src.faces, 0.25);
   if (probe.error) {

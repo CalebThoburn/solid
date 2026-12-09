@@ -389,7 +389,7 @@ function openStellationPanel() {
   stellRegions = regions;
   stellOrbits = orbits;
   stellFaceTypes = faceTypes;
-  stellOriginalColors = currentFacePolygons ? faceColors.slice() : null;
+  stellOriginalColors = shape.colors;
   stellCellEls = [];
   stellDiagramViews = [];
   stellHoverOrbit = -1;

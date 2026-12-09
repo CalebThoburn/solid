@@ -78,7 +78,7 @@
         <button id="reorderBtn" disabled>Reorder Convex Hull</button>
         <button id="uniformBtn" class="hidden">Create face uniformly</button>
         <button id="allReorderBtn" class="hidden">
-          Add all uniform reorderings to components
+          Add all uniform reorderings to inventory
         </button>
         <button id="truncBtn">Truncate</button>
         <button id="stellMapBtn">Stellate</button>
@@ -123,17 +123,29 @@
 
     <div id="componentsPanel">
       <button class="sectionHeader" data-target="componentsBody">
-        <span>Components <span id="componentsCount">(0)</span></span
+        <span>Inventory <span id="componentsCount">(0)</span></span
         ><span class="chevron">&#9662;</span>
       </button>
       <div class="sectionBody" id="componentsBody">
-        <button id="addComponentBtn" class="compBtn">
-          Add current shape to components
-        </button>
+        <div id="inventoryBtns">
+          <button id="showAllBtn" class="compBtn" title="Switch every group of faces on">
+            Show all
+          </button>
+          <button id="hideAllBtn" class="compBtn" title="Switch every group of faces off">
+            Hide all
+          </button>
+          <button
+            id="removeHiddenBtn"
+            class="compBtn"
+            title="Delete the switched-off groups from the shape"
+          >
+            Remove hidden
+          </button>
+        </div>
         <div id="componentList"></div>
         <div id="componentsEmpty">
-          Save the shape you're looking at, then combine saved shapes into a
-          compound with Add.
+          Each group of alike, uniformly placed faces on the shape shows up
+          here, to switch on and off or colour all at once.
         </div>
       </div>
     </div>

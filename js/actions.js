@@ -16,20 +16,52 @@
 //                                           by 3D pockets: see stellateLayer)
 //   { type: "stellateCells", on, signature, color }
 //                                           on: indices of the map's cells kept
-//   { type: "reorder", faces, colors, vertexCount }
+//   { type: "reorder", faces, colors, hidden?, vertexCount }
+//                                           hidden: flag per face, switched off
 //   { type: "paint", face, color }
 //   { type: "resetColors" }
 //   { type: "import", data }                exported-text object
-//   { type: "loadComponent", comp }         comp: saved polyhedron
-//   { type: "addComponent", comp }         shared corners merge; two closed
-//                                           shapes that touch become one solid
+// Inventory actions, on one group of faces (see components.js). faces
+// are face numbers, so they only apply to a shape with faceCount faces:
+//   { type: "showFaces", faces, on, faceCount, name }
+//   { type: "colorFaces", faces, color, faceCount, name }
+//   { type: "removeFaces", faces, faceCount }
+//   { type: "addFaces", faces, colors, vertexCount }
+//                                           new faces on the shape's points,
+//                                           added switched off
+//
+// Operations that build a new shape from this one (dual, truncation,
+// stellation) only see the faces that are switched on.
 // ---------------------------------------------------------------
-function runAction(shape, action) {
+const VISIBLE_ONLY_ACTIONS = new Set(["dual", "truncate", "stellate", "stellateCells"]);
+
+// The shape with every face numbered, as the inventory numbers them (a
+// named solid turned into its polygon faces), or null if the action's
+// face numbers can't refer to this shape.
+function inventoryShape(shape, faceCount) {
+  const next = materializedShape(shape);
+  if (!next || next.facePolygons.length !== faceCount) return null;
+  return next;
+}
+
+function runAction(original, action) {
+  const shape = VISIBLE_ONLY_ACTIONS.has(action.type)
+    ? visibleOnly(original)
+    : original;
   switch (action.type) {
     case "solid":
       return solidShape(shape, action.name);
 
     case "dual": {
+      // The dual of a dual is the shape it came from. Return that exactly:
+      // rebuilding it from the dual's own faces fails when the original's
+      // faces meet along several separate pieces of one line (stellations,
+      // solidified shapes), since the dual then has edges shared by 3+ faces.
+      if (shape.dualOf) {
+        const back = cloneShape(shape.dualOf);
+        back.dualOf = shape;
+        return back;
+      }
       if (!shape.facePolygons) {
         // Still one of the five named solids - use the exact known dual
         return shape.solidName
@@ -43,7 +75,10 @@ function runAction(shape, action) {
       );
       if (dual.faces.length === 0) return null;
       const pruned = pruneUnusedVertices(dual.vertices, dual.faces);
-      return customShape(shape, pruned.vertices, pruned.faces, dual.centre);
+      const result = customShape(shape, pruned.vertices, pruned.faces, dual.centre);
+      // back to the whole shape, switched-off faces included
+      result.dualOf = original;
+      return result;
     }
 
     case "truncate": {
@@ -111,6 +146,10 @@ function runAction(shape, action) {
         solidScale: shape.solidScale,
         faceColors: pruned.faces.map((_, i) => action.colors[i] || null),
         dualCentre: null,
+        hiddenFaces:
+          action.hidden && action.hidden.some((h) => h)
+            ? pruned.faces.map((_, i) => !!action.hidden[i])
+            : null,
       };
     }
 
@@ -131,34 +170,66 @@ function runAction(shape, action) {
     case "import":
       return shapeFromData(action.data);
 
-    case "loadComponent": {
-      const c = action.comp;
-      return customShape(shape, c.verts, c.faces, null, c.colors);
+    case "showFaces": {
+      const next = inventoryShape(shape, action.faceCount);
+      if (!next) return null;
+      const hidden = next.hiddenFaces || next.facePolygons.map(() => false);
+      action.faces.forEach((f) => (hidden[f] = !action.on));
+      next.hiddenFaces = hidden.some((h) => h) ? hidden : null;
+      next.dualOf = null; // different faces now, so a different dual
+      return next;
     }
 
-    case "addComponent": {
-      const base = shapeAsComponent(shape);
-      if (!base) return null;
-      let merged = joinPolyhedra(base, action.comp);
-      // Two shapes that are each closed and touch become one solid: faces
-      // where they meet, and any overlap, are removed (two hollow shapes,
-      // one solid inside). Open face sets just join edge to edge.
-      if (
-        facesFormClosedSurface(base.faces) &&
-        facesFormClosedSurface(action.comp.faces) &&
-        polyhedraSharePoint(base, action.comp)
-      ) {
-        const solid = solidifyPolyhedron(merged.verts, merged.faces, merged.colors);
-        if (solid)
-          merged = { verts: solid.vertices, faces: solid.faces, colors: solid.colors };
-      }
-      return customShape(
-        shape,
-        merged.verts,
-        merged.faces,
-        null,
-        merged.colors,
+    case "colorFaces": {
+      const next = inventoryShape(shape, action.faceCount);
+      if (!next) return null;
+      action.faces.forEach((f) => (next.faceColors[f] = action.color));
+      return next;
+    }
+
+    case "removeFaces": {
+      const next = inventoryShape(shape, action.faceCount);
+      if (!next) return null;
+      const drop = new Set(action.faces);
+      const keep = next.facePolygons.map((_, i) => i).filter((i) => !drop.has(i));
+      if (keep.length === 0) return null;
+      const pruned = pruneUnusedVertices(
+        next.verts,
+        keep.map((i) => next.facePolygons[i]),
       );
+      const hidden = next.hiddenFaces ? keep.map((i) => next.hiddenFaces[i]) : null;
+      return {
+        verts: pruned.vertices,
+        facePolygons: pruned.faces,
+        solidName: null,
+        solidScale: next.solidScale,
+        faceColors: keep.map((i) => next.faceColors[i] || null),
+        dualCentre: next.dualCentre,
+        hiddenFaces: hidden && hidden.some((h) => h) ? hidden : null,
+      };
+    }
+
+    case "addFaces": {
+      if (shape.verts.length !== action.vertexCount) return null;
+      const next = materializedShape(shape);
+      if (!next) return null;
+      const hidden = next.hiddenFaces || next.facePolygons.map(() => false);
+      const seen = new Set(next.facePolygons.map(faceCycleKey));
+      const wound = normalizeFaceWinding(next.verts, action.faces);
+      let added = 0;
+      wound.forEach((f, i) => {
+        const key = faceCycleKey(f);
+        if (seen.has(key)) return;
+        seen.add(key);
+        next.facePolygons.push(f);
+        next.faceColors.push(action.colors[i] || null);
+        hidden.push(true);
+        added++;
+      });
+      if (!added) return null;
+      next.hiddenFaces = hidden;
+      next.dualOf = null;
+      return next;
     }
   }
   return null;
@@ -185,21 +256,14 @@ function actionLabel(action) {
       return "Reset colors";
     case "import":
       return "Import";
-    case "loadComponent":
-      return "Load " + action.comp.name;
-    case "addComponent":
-      return "Add " + action.comp.name;
+    case "showFaces":
+      return (action.on ? "Show " : "Hide ") + action.name;
+    case "colorFaces":
+      return "Color " + action.name;
+    case "removeFaces":
+      return "Remove hidden faces";
+    case "addFaces":
+      return "Add reorderings";
   }
   return action.type;
-}
-
-// A saved polyhedron, copied so later edits to the components box can't
-// change what an action recorded.
-function componentForAction(comp) {
-  return {
-    name: comp.name,
-    verts: comp.verts.map((v) => v.clone()),
-    faces: comp.faces.map((f) => f.slice()),
-    colors: comp.colors.slice(),
-  };
 }

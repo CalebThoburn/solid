@@ -18,6 +18,7 @@ let pendingFacePolygons = []; // faces built so far in the current reorder sessi
 let selectedIndices = []; // indices selected for the face currently being built
 let currentSolidScale = 1; // scale applied to a named solid's raw geometry to match the previous shape's size
 let faceColors = []; // hex string (or null = default) per polygon face of currentFacePolygons
+let currentHiddenFaces = null; // null, or true per face of currentFacePolygons switched off in the inventory
 let paintColor = "#2b6fb8"; // selected colour: used for painting and for faces made by reorder / truncation
 let painting = false; // paint mode: clicking a face colours it
 let dualCentre = null; // point the last dual was reciprocated about (in current coords); reused so dual-of-dual returns the original shape

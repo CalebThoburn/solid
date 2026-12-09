@@ -60,6 +60,9 @@ function setPaintColor(hex) {
   colorInput.value = paintColor;
   hexInput.value = paintColor;
   renderRecents();
+  document
+    .querySelectorAll(".compPaint")
+    .forEach((b) => (b.style.background = paintColor));
   if (truncating)
     updateTruncationPreview(); // corner faces use the selected colour
   else if (mode !== "custom") setPainting(true); // picking a colour means you want to paint

@@ -326,14 +326,25 @@ function mergeCoplanarTriangles(verts, triangles) {
   return faces;
 }
 
-// Vertices + polygon faces of whatever is currently shown.
+// Vertices + polygon faces of whatever is currently shown (faces
+// switched off in the inventory left out), with each face's colour
+// (colors is null for a named solid).
 function currentPolygonShape() {
-  return polygonShapeOf({
+  const shape = visibleOnly({
     verts: currentVerts,
     facePolygons: currentFacePolygons,
     solidName: currentSolidName,
     solidScale: currentSolidScale,
+    faceColors,
+    hiddenFaces: currentHiddenFaces,
   });
+  const poly = polygonShapeOf(shape);
+  if (!poly) return null;
+  return {
+    verts: poly.verts,
+    faces: poly.faces,
+    colors: shape.facePolygons ? shape.faceColors.slice() : null,
+  };
 }
 
 // Centre + rescale vertices the same way a dual is fitted, so a shape

@@ -72,6 +72,8 @@ reorderBtn.addEventListener("click", () => {
     pendingFaceColors = [];
     lastUserFace = null;
     reorderBacklog = null;
+    pendingExtraFaces = [];
+    pendingExtraColors = [];
     clearAllSelectionHighlights();
     setFaceGeometry(null);
     updateSelectablePoints();
@@ -89,16 +91,35 @@ reorderBtn.addEventListener("click", () => {
           : kinds +
             " kinds of point (same colour = symmetrically alike) \u00b7 select a point, then Tab to see from it");
   } else {
-    // Exit reorder mode: persist whatever faces were built as the new shape
+    // Exit reorder mode: whatever faces were built become the new shape,
+    // with any uniform reorderings that were added as switched-off groups
+    // (added to the old shape if no faces were built).
     clearAllSelectionHighlights();
-    const built =
-      pendingFacePolygons.length > 0 &&
-      perform({
+    const extra = pendingExtraFaces.map((f) => f.slice());
+    const extraColors = pendingExtraColors.slice();
+    pendingExtraFaces = [];
+    pendingExtraColors = [];
+    let built = false;
+    if (pendingFacePolygons.length > 0) {
+      const builtKeys = new Set(pendingFacePolygons.map(faceCycleKey));
+      const keep = extra.map((f, i) => i).filter((i) => !builtKeys.has(faceCycleKey(extra[i])));
+      built = perform({
         type: "reorder",
-        faces: pendingFacePolygons.map((f) => f.slice()),
-        colors: pendingFacePolygons.map((_, i) => pendingFaceColors[i] || null),
+        faces: pendingFacePolygons.map((f) => f.slice()).concat(keep.map((i) => extra[i])),
+        colors: pendingFacePolygons
+          .map((_, i) => pendingFaceColors[i] || null)
+          .concat(keep.map((i) => extraColors[i])),
+        hidden: pendingFacePolygons.map(() => false).concat(keep.map(() => true)),
         vertexCount: currentVerts.length,
       });
+    } else if (extra.length > 0) {
+      built = perform({
+        type: "addFaces",
+        faces: extra,
+        colors: extraColors,
+        vertexCount: currentVerts.length,
+      });
+    }
     if (!built) showShape(currentShape());
   }
 });

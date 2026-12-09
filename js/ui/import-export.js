@@ -36,10 +36,19 @@ function facesFromRawGeometry(geometry, verts) {
   return faces;
 }
 
+// What's shown: faces switched off in the inventory aren't exported.
 function getExportData() {
+  const shown = visibleOnly({
+    verts: currentVerts,
+    facePolygons: currentFacePolygons,
+    solidName: currentSolidName,
+    solidScale: currentSolidScale,
+    faceColors,
+    hiddenFaces: currentHiddenFaces,
+  });
   let faces;
-  if (currentFacePolygons) {
-    faces = currentFacePolygons;
+  if (shown.facePolygons) {
+    faces = shown.facePolygons;
   } else if (currentSolidName) {
     const geometry = SOLID_GEOMETRIES[currentSolidName]();
     geometry.scale(currentSolidScale, currentSolidScale, currentSolidScale);
@@ -48,14 +57,14 @@ function getExportData() {
     faces = [];
   }
   return {
-    vertices: currentVerts.map((v) => [
+    vertices: shown.verts.map((v) => [
       +v.x.toPrecision(14),
       +v.y.toPrecision(14),
       +v.z.toPrecision(14),
     ]),
     faces,
-    ...(currentFacePolygons && faceColors.some((c) => c)
-      ? { colors: faceColors }
+    ...(shown.facePolygons && shown.faceColors.some((c) => c)
+      ? { colors: shown.faceColors }
       : {}),
   };
 }

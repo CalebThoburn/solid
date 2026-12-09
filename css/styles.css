@@ -228,9 +228,66 @@ body {
   border: 1px solid #263042;
   border-radius: 8px;
 }
+.compRow.off {
+  opacity: 0.55;
+}
+.compHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.compHead input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+}
 .compName {
   color: #dbe2f0;
   font-size: 13px;
+  flex: 1;
+  cursor: pointer;
+  user-select: none;
+}
+.compSwatch {
+  width: 22px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid #3a4a63;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+.compSwatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.compSwatch::-webkit-color-swatch {
+  border: none;
+  border-radius: 3px;
+}
+.compSwatch.mixed {
+  border-style: dashed;
+  border-color: #c6cfdf;
+}
+.compPaint {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid #3a4a63;
+  border-radius: 50%;
+  cursor: pointer;
+}
+#inventoryBtns {
+  display: flex;
+  gap: 4px;
+}
+#inventoryBtns .compBtn {
+  flex: 1;
+  text-align: center;
+  padding: 4px 4px;
+  font-size: 11px;
+}
+.compBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .compTags {
   display: flex;
