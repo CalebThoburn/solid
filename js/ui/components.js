@@ -19,6 +19,8 @@ const edgeKindBar = document.getElementById("edgeKindBar");
 let shownEdgeKinds = new Set(); // letters of the kinds of edge drawn as bars
 let currentEdgeKinds = []; // the kinds of edge on the current shape (see taggedComponents)
 let edgeBarObjects = [];
+let listedGroups = []; // the groups the inventory is listing (see renderComponentList)
+const EMPTY_INVENTORY_TEXT = componentsEmpty.textContent;
 let allReorderToken = 0;
 let pendingExtraFaces = []; // reordering faces waiting to join the shape (switched off) when reorder mode ends
 let pendingExtraColors = [];
@@ -353,8 +355,6 @@ function renderComponentList() {
   componentsCount.textContent =
     "(" + (shown === groups.length ? groups.length : shown + "/" + groups.length) + ")";
   componentsEmpty.style.display = groups.length ? "none" : "block";
-  showAllBtn.disabled = shown === groups.length && !groups.some((g) => g.partial);
-  hideAllBtn.disabled = shown === 0;
   removeHiddenBtn.disabled = shown === groups.length || shown === 0;
   const groupOf = new Map(groups.map((g) => [g.comp, g]));
   // tags only depend on the geometry, so they're kept with it
@@ -364,9 +364,25 @@ function renderComponentList() {
     tagged = structure.tagged;
   } else tagged = taggedComponents([]);
   currentEdgeKinds = tagged.kinds;
+  // forget switched-on kinds this shape doesn't have
+  const letters = new Set(currentEdgeKinds.map((k) => k.letter));
+  shownEdgeKinds.forEach((l) => letters.has(l) || shownEdgeKinds.delete(l));
   renderEdgeKindButtons();
   renderEdgeBars();
-  tagged.forEach(({ comp, tags: edgeTags }) => {
+  // With kinds of edge switched on, only the groups with an edge of one
+  // of those kinds are listed (until the kinds are switched off again).
+  const listed = tagged.filter(
+    ({ tags }) => shownEdgeKinds.size === 0 || tags.some((t) => shownEdgeKinds.has(t.letter)),
+  );
+  listedGroups = listed.map(({ comp }) => groupOf.get(comp));
+  if (groups.length && !listed.length) {
+    componentsEmpty.style.display = "block";
+    componentsEmpty.textContent =
+      "No group has an edge of kind " + Array.from(shownEdgeKinds).sort().join(" or ") + ".";
+  } else componentsEmpty.textContent = EMPTY_INVENTORY_TEXT;
+  showAllBtn.disabled = !listedGroups.some((g) => !g.on || g.partial);
+  hideAllBtn.disabled = !listedGroups.some((g) => g.on);
+  listed.forEach(({ comp, tags: edgeTags }) => {
     const group = groupOf.get(comp);
     const row = document.createElement("div");
     row.className = "compRow" + (group.on ? "" : " off");
@@ -477,8 +493,7 @@ function renderEdgeKindButtons() {
     b.addEventListener("click", () => {
       if (shownEdgeKinds.has(k.letter)) shownEdgeKinds.delete(k.letter);
       else shownEdgeKinds.add(k.letter);
-      renderEdgeKindButtons();
-      renderEdgeBars();
+      renderComponentList(); // the list follows the switched-on kinds
     });
     edgeKindBar.appendChild(b);
   });
@@ -522,12 +537,10 @@ function renderEdgeBars() {
   });
 }
 
-showAllBtn.addEventListener("click", () =>
-  setGroupsShown(faceGroupsOf(currentShape()).groups, true),
-);
-hideAllBtn.addEventListener("click", () =>
-  setGroupsShown(faceGroupsOf(currentShape()).groups, false),
-);
+// Show all / Hide all act on the groups listed (all of them, unless
+// kinds of edge are switched on).
+showAllBtn.addEventListener("click", () => setGroupsShown(listedGroups, true));
+hideAllBtn.addEventListener("click", () => setGroupsShown(listedGroups, false));
 removeHiddenBtn.addEventListener("click", () => {
   if (inventoryBusy()) return;
   const { shape, groups } = faceGroupsOf(currentShape());
