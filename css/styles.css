@@ -362,12 +362,39 @@ body.painting canvas:active {
   cursor: crosshair;
 }
 #truncPanel {
+  /* under the undo / redo bar, wide, for fine control */
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(860px, calc(100vw - 520px));
+  min-width: 320px;
+  box-sizing: border-box;
+  background: rgba(20, 24, 34, 0.9);
+  border: 1px solid #263042;
+  border-radius: 10px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-left: 10px;
-  border-left: 2px solid #263042;
-  margin-left: 4px;
+  z-index: 9;
+}
+#truncPanel button {
+  background: #151b28;
+  color: #dbe2f0;
+  border: 1px solid #263042;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+#truncPanel button:hover:not(:disabled) {
+  background: #1c2434;
+  border-color: #3a4a63;
+}
+#truncPanel button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 #truncPanel.hidden {
   display: none;
@@ -376,7 +403,8 @@ body.painting canvas:active {
   color: #cfd6e4;
   font-size: 12px;
   line-height: 1.35;
-  height: 2.7em; /* always two lines, so the slider below never moves */
+  height: 1.35em; /* one line, so the slider below never moves */
+  text-align: center;
   overflow: hidden;
 }
 #truncSlider {

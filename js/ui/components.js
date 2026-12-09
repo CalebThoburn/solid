@@ -89,21 +89,60 @@ const EDGE_TAG_COLORS = ["#5ec8ff", "#e0a030", "#9be07a", "#e05a8a", "#b48cff", 
 
 // Groups in display order, each with
 //   { comp, tags: [{ letter, color, faces }] }
+// and, as .kinds, every kind of edge there could be: one per kind of
+// pair among all the points in the inventory (the "vertex bank": every
+// group's points, switched off or not), whether or not any face uses
+// it, lettered shortest first - { letter, color, length, radius,
+// edges: Map(key -> [p, q]) } with every pair of points of that kind.
 function taggedComponents(components) {
   components.forEach(componentEdgeUse);
-  // Every kind of edge in the box, lettered shortest first.
+
+  // the vertex bank, each point once
+  const pointKey = (v) => v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
+  const bank = new Map();
+  new Set(components.map((c) => c.verts)).forEach((verts) =>
+    verts.forEach((v) => {
+      const k = pointKey(v);
+      if (!bank.has(k)) bank.set(k, v);
+    }),
+  );
+  const keys = Array.from(bank.keys());
+  let scale = 1;
+  bank.forEach((v) => (scale = Math.max(scale, 2 * v.length())));
+  const tol = 1e-4 * scale;
+
+  // kinds found by (length, midpoint radius), looked up on a grid
   const kinds = [];
+  const grid = new Map();
+  const cell = (x) => Math.floor(x / (tol * 2));
   const kindOf = (k) => {
-    const tol = 1e-4 * Math.max(k.length, k.radius, 1);
-    let found = kinds.find(
-      (x) => Math.abs(x.length - k.length) < tol && Math.abs(x.radius - k.radius) < tol,
-    );
-    if (!found) {
-      found = { length: k.length, radius: k.radius };
-      kinds.push(found);
-    }
+    const cl = cell(k.length),
+      cr = cell(k.radius);
+    for (let dl = -1; dl <= 1; dl++)
+      for (let dr = -1; dr <= 1; dr++) {
+        const list = grid.get(cl + dl + "," + (cr + dr));
+        if (!list) continue;
+        for (const x of list)
+          if (Math.abs(x.length - k.length) < tol && Math.abs(x.radius - k.radius) < tol) return x;
+      }
+    const found = { length: k.length, radius: k.radius, edges: new Map() };
+    kinds.push(found);
+    const key = cl + "," + cr;
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(found);
     return found;
   };
+  for (let i = 0; i < keys.length; i++) {
+    const p = bank.get(keys[i]);
+    for (let j = i + 1; j < keys.length; j++) {
+      const q = bank.get(keys[j]);
+      const k = kindOf({
+        length: p.distanceTo(q),
+        radius: p.clone().add(q).multiplyScalar(0.5).length(),
+      });
+      k.edges.set(keys[i] < keys[j] ? keys[i] + "|" + keys[j] : keys[j] + "|" + keys[i], [p, q]);
+    }
+  }
   components.forEach((c) => c.edgeKind.forEach((k) => kindOf(k)));
   kinds.sort((x, y) => x.length - y.length || x.radius - y.radius);
   kinds.forEach((k, i) => {
@@ -124,19 +163,6 @@ function taggedComponents(components) {
     const list = Array.from(tags.values()).sort((x, y) => x.order - y.order || x.faces - y.faces);
     return { comp, tags: list, sortKey: list.map((t) => t.letter + t.faces).join(" ") };
   });
-  // every edge of each kind, once, and which of them are on a group
-  // that's switched on (comp.on)
-  kinds.forEach((k) => {
-    k.edges = new Map();
-    k.shown = new Map();
-  });
-  components.forEach((c) =>
-    c.edgeKind.forEach((ek, edge) => {
-      const k = kindOf(ek);
-      k.edges.set(edge, c.edgeEnds.get(edge));
-      if (c.on !== false) k.shown.set(edge, c.edgeEnds.get(edge));
-    }),
-  );
   // Sorted by kinds of edge (then faces at each), so components on the
   // same edges sit together; ties keep the order they were added in.
   const kindsKey = (e) => e.tags.map((t) => String.fromCharCode(65 + t.order)).join("");
@@ -379,8 +405,9 @@ function renderComponentList() {
 
 // ---------------------------------------------------------------
 // Edge bars: a button per kind of edge (A, B, C... as in the tags)
-// above the inventory. Switching one on draws every edge of that kind,
-// on the groups that are switched on, as a bar in the kind's colour.
+// above the inventory: every kind of pair among the inventory's points,
+// used by a face or not. Switching one on draws every pair of points of
+// that kind as a bar in the kind's colour.
 // ---------------------------------------------------------------
 function renderEdgeKindButtons() {
   edgeKindBar.innerHTML = "";
@@ -395,12 +422,12 @@ function renderEdgeKindButtons() {
     else b.style.color = k.color;
     b.title =
       (on ? "Hide" : "Show") +
-      " the edges of kind " +
+      " every pair of points of kind " +
       k.letter +
       " as bars (" +
-      k.shown.size +
-      " shown of " +
       k.edges.size +
+      " pair" +
+      (k.edges.size === 1 ? "" : "s") +
       " · length " +
       k.length.toFixed(3) +
       ")";
@@ -425,7 +452,7 @@ function clearEdgeBars() {
 
 function renderEdgeBars() {
   clearEdgeBars();
-  const kinds = currentEdgeKinds.filter((k) => shownEdgeKinds.has(k.letter) && k.shown.size);
+  const kinds = currentEdgeKinds.filter((k) => shownEdgeKinds.has(k.letter) && k.edges.size);
   if (!kinds.length) return;
   if (mode === "custom" || truncating || stellActive) return; // previews have their own edges
   const radius = Math.max(shapeSize(currentVerts), 1e-3) * 0.018;
@@ -436,9 +463,9 @@ function renderEdgeBars() {
   kinds.forEach((k) => {
     const geo = new THREE.CylinderGeometry(radius, radius, 1, 10, 1);
     const mat = new THREE.MeshPhongMaterial({ color: k.color, shininess: 60 });
-    const bars = new THREE.InstancedMesh(geo, mat, k.shown.size);
+    const bars = new THREE.InstancedMesh(geo, mat, k.edges.size);
     let i = 0;
-    k.shown.forEach(([p, r]) => {
+    k.edges.forEach(([p, r]) => {
       const dir = r.clone().sub(p);
       const len = dir.length();
       q.setFromUnitVectors(up, dir.divideScalar(len || 1));

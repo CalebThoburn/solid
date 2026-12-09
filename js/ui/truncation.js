@@ -21,8 +21,9 @@ let truncSource = null;
 let truncColors = null;
 let truncKnots = []; // [{ pos, t, preset? }] slider positions and the depths there
 
-const TRUNC_SNAP = 4; // slider steps within which a landmark catches
-const TRUNC_DEGENERATE = 150; // t = 1: the cuts reach the far corners
+const TRUNC_STEPS = 10; // slider steps per unit of the layout below (finer = more precise depths)
+const TRUNC_SNAP = 4 * TRUNC_STEPS; // slider steps within which a landmark catches
+const TRUNC_DEGENERATE = 150 * TRUNC_STEPS; // t = 1: the cuts reach the far corners
 
 // Original faces keep their colour; the new corner faces get `newColor`.
 function carryColors(origin, colors, newColor) {
@@ -73,15 +74,15 @@ function baseTruncationKnots(depths) {
   const quasi = depths.quasi !== null && depths.quasi > 1.01 ? depths.quasi : null;
   const far = quasi || 2;
   return [
-    { pos: -100, t: -0.5 },
+    { pos: -100 * TRUNC_STEPS, t: -0.5 },
     { pos: 0, t: 0, snap: true },
-    { pos: 50, t: depths.truncate, preset: "uniform", snap: true },
-    { pos: 100, t: 0.5, snap: true },
+    { pos: 50 * TRUNC_STEPS, t: depths.truncate, preset: "uniform", snap: true },
+    { pos: 100 * TRUNC_STEPS, t: 0.5, snap: true },
     { pos: TRUNC_DEGENERATE, t: 1 },
     quasi
-      ? { pos: 200, t: quasi, preset: "quasiUniform", snap: true }
-      : { pos: 200, t: far },
-    { pos: 250, t: far + (far - 1) },
+      ? { pos: 200 * TRUNC_STEPS, t: quasi, preset: "quasiUniform", snap: true }
+      : { pos: 200 * TRUNC_STEPS, t: far },
+    { pos: 250 * TRUNC_STEPS, t: far + (far - 1) },
   ];
 }
 
