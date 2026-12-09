@@ -97,16 +97,22 @@ function truncatePolyhedron(vertices, rawFaces, t) {
   // smoothly into rectification instead of jumping there.
   const rectified = Math.abs(t - 0.5) < 1e-9;
   const meet = rectifiedEdgePoints(vertices, faces, rings);
+  let size = 0;
+  vertices.forEach((v) => (size = Math.max(size, v.length())));
 
   const points = [];
   const index = new Map();
   function cut(a, b) {
     const edge = a < b ? a + "_" + b : b + "_" + a;
-    const key = rectified ? edge : a + ">" + b;
+    // at rectification the two cuts on an edge are one point - where
+    // both corners' cuts head for the same point
+    const shared =
+      rectified && meet.get(a + ">" + b).distanceTo(meet.get(b + ">" + a)) < size * 1e-9;
+    const key = shared ? edge : a + ">" + b;
     if (index.has(key)) return index.get(key);
     const idx = points.length;
     const pa = vertices[a];
-    points.push(pa.clone().add(meet.get(edge).clone().sub(pa).multiplyScalar(2 * t)));
+    points.push(pa.clone().add(meet.get(a + ">" + b).clone().sub(pa).multiplyScalar(2 * t)));
     index.set(key, idx);
     return idx;
   }
@@ -143,10 +149,19 @@ function truncatePolyhedron(vertices, rawFaces, t) {
   };
 }
 
-// The rectified point of every edge (key "a_b", a < b): where the cuts
-// from its two corners meet so that every corner's cut is flat - its
-// midpoint on a regular solid (see flattenCornerCuts). Remembered per
-// shape, since the truncation slider asks for it on every step.
+// The rectified point of every edge, as seen from each of its corners
+// (key "a>b": the point on edge a-b that corner a's cut heads for).
+// Normally both corners share one point - where the cuts from the two
+// ends meet so that every corner's cut is flat; the midpoint on a
+// regular solid (see flattenCornerCuts). On some shapes no shared
+// points make every corner flat - e.g. 20 hexagons + 20 triangles on a
+// dodecahedron's corners, where short and long edges alternate round
+// every corner. Balancing towards that then only drifts (rounding
+// errors grow on every pass and break the shape's symmetry), so instead
+// each corner is cut by its own plane, fitted once through the
+// midpoints of its edges: flat, and as symmetric as the corner is. The
+// two cuts on an edge then reach its midpoint at different depths.
+// Remembered per shape, since the truncation slider asks on every step.
 const rectifiedPointCache = new WeakMap(); // vertices -> { faces, points }
 function rectifiedEdgePoints(vertices, faces, rings) {
   const key = faces.map((f) => f.join(",")).join(";");
@@ -172,12 +187,62 @@ function rectifiedEdgePoints(vertices, faces, rings) {
   rings.forEach((ring, v) => {
     if (ring && ring.length >= 3) cornerFaces.set(v, ring.map((u) => cut(v, u)));
   });
+  const midpoints = points.map((p) => p.clone());
   flattenCornerCuts(vertices, points, pointEdge, cornerFaces, true);
 
+  let size = 0;
+  vertices.forEach((v) => (size = Math.max(size, v.length())));
+  const flat =
+    maxFacePlanarity(points, Array.from(cornerFaces.values())) < size * 1e-6;
+
   const result = new Map();
-  index.forEach((idx, edge) => result.set(edge, points[idx]));
+  if (flat) {
+    index.forEach((idx, edge) => {
+      const [a, b] = edge.split("_");
+      result.set(a + ">" + b, points[idx]);
+      result.set(b + ">" + a, points[idx]);
+    });
+  } else {
+    // every edge's midpoint, unless a corner's own plane says otherwise
+    index.forEach((idx, edge) => {
+      const [a, b] = edge.split("_");
+      result.set(a + ">" + b, midpoints[idx]);
+      result.set(b + ">" + a, midpoints[idx]);
+    });
+    cornerFaces.forEach((face, v) => {
+      const plane = cornerPlane(face, midpoints, size);
+      if (!plane) return;
+      rings[v].forEach((u) => {
+        const start = vertices[v];
+        const dir = vertices[u].clone().sub(start);
+        const along = plane.n.dot(dir);
+        if (Math.abs(along) < 1e-9 * dir.length()) return; // edge lies along the plane
+        const s = (plane.d - plane.n.dot(start)) / along;
+        result.set(v + ">" + u, start.clone().addScaledVector(dir, s));
+      });
+    });
+  }
   rectifiedPointCache.set(vertices, { faces: key, points: result });
   return result;
+}
+
+// The plane of a corner face (its points' best fit), or null if the
+// points don't span one.
+function cornerPlane(face, points, size) {
+  let n = newellNormal(face, points);
+  // A corner face can cross itself so that its halves cancel out
+  // (a bow tie, at the corners of a hemipolyhedron); then its
+  // diagonals still span its plane.
+  if (n.lengthSq() < 1e-12 * size * size * size * size && face.length >= 4) {
+    const half = face.length >> 1;
+    n = points[face[half]]
+      .clone()
+      .sub(points[face[0]])
+      .cross(points[face[(half + 1) % face.length]].clone().sub(points[face[1]]));
+  }
+  if (n.lengthSq() < 1e-18) return null;
+  n.normalize();
+  return { n, d: n.dot(faceCentroidOf(face, points)) };
 }
 
 // Cutting every edge at the same fraction only gives flat new corner
@@ -203,20 +268,8 @@ function flattenCornerCuts(vertices, points, pointEdge, cornerFaces, rectified) 
       return;
     const planes = new Map();
     cornerFaces.forEach((face, v) => {
-      let n = newellNormal(face, points);
-      // A corner face can cross itself so that its halves cancel out
-      // (a bow tie, at the corners of a hemipolyhedron); then its
-      // diagonals still span its plane.
-      if (n.lengthSq() < 1e-12 * size * size * size * size && face.length >= 4) {
-        const half = face.length >> 1;
-        n = points[face[half]]
-          .clone()
-          .sub(points[face[0]])
-          .cross(points[face[(half + 1) % face.length]].clone().sub(points[face[1]]));
-      }
-      if (n.lengthSq() < 1e-18) return;
-      n.normalize();
-      planes.set(v, { n, d: n.dot(faceCentroidOf(face, points)) });
+      const plane = cornerPlane(face, points, size);
+      if (plane) planes.set(v, plane);
     });
     pointEdge.forEach(({ a, b, corners }, i) => {
       const start = vertices[a];
