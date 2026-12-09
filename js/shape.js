@@ -67,7 +67,7 @@ function visibleOnly(shape) {
 
 // A named solid, scaled to match the size of the shape before it.
 function solidShape(prev, name) {
-  const rawVerts = uniqueVerticesFromGeometry(SOLID_GEOMETRIES[name]());
+  const rawVerts = solidCorners(name);
   const rawSize = shapeSize(rawVerts);
   const prevSize = prev.verts.length > 0 ? shapeSize(prev.verts) : null;
   const scale = prevSize !== null && rawSize > 1e-6 ? prevSize / rawSize : 1;

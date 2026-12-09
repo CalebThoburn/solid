@@ -87,6 +87,31 @@ function stellBestTriple(through, planes) {
   return [a, b, c];
 }
 
+// The point closest to all of the given planes (least squares). Where
+// more than three planes meet at a corner, using all of them - not just
+// three - keeps the corner on every one of its faces' planes.
+function stellSolvePlanes(list) {
+  const a = [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    b = [0, 0, 0];
+  list.forEach(({ n, d }) => {
+    a[0] += n.x * n.x;
+    a[1] += n.x * n.y;
+    a[2] += n.x * n.z;
+    a[4] += n.y * n.y;
+    a[5] += n.y * n.z;
+    a[8] += n.z * n.z;
+    b[0] += n.x * d;
+    b[1] += n.y * d;
+    b[2] += n.z * d;
+  });
+  a[3] = a[1];
+  a[6] = a[2];
+  a[7] = a[5];
+  const m = new THREE.Matrix3().set(...a);
+  if (Math.abs(m.determinant()) < 1e-12) return null;
+  return new THREE.Vector3(b[0], b[1], b[2]).applyMatrix3(m.invert());
+}
+
 function stellPlanesThrough(p, planes, tol) {
   const through = [];
   planes.forEach((pl, k) => {
@@ -101,16 +126,16 @@ function stellShapeSize(vertices) {
   return size;
 }
 
-// Records a finished stellation: each result corner as three planes,
+// Records a finished stellation: each result corner as the planes it's on,
 // plus the corners to check (see top) with the side of every plane
 // each lies on. Returns null if some corner can't be pinned to planes.
 function stellMakeRecord(regions, planes, size, result, relevantCells) {
   const tol = size * 2e-4;
-  const corners = [];
+  const corners = []; // per result corner: every plane through it
   for (const v of result.vertices) {
-    const triple = stellBestTriple(stellPlanesThrough(v, planes, tol), planes);
-    if (!triple) return null;
-    corners.push(triple);
+    const through = stellPlanesThrough(v, planes, tol);
+    if (!stellBestTriple(through, planes)) return null;
+    corners.push(through);
   }
 
   // the cells the result depends on (by default, those used), and the
@@ -167,8 +192,8 @@ function stellFromRecord(record, planes, size) {
     }
   }
   const vertices = [];
-  for (const [a, b, c] of record.corners) {
-    const p = stellSolve3(planes[a], planes[b], planes[c]);
+  for (const through of record.corners) {
+    const p = stellSolvePlanes(through.map((k) => planes[k]));
     if (!p) return null;
     vertices.push(p);
   }

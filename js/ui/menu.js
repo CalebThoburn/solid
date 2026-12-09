@@ -55,7 +55,16 @@ solidButtons.forEach((btn) => {
 dualBtn.addEventListener("click", () => {
   if (!currentVerts.length) return;
   if (!perform({ type: "dual" })) {
-    infoDiv.textContent = "Can't compute a dual from this shape";
+    const why = {
+      odd: "an edge has an odd number of faces along it",
+      stacked: "faces lie on top of each other at an edge",
+      repeat: "a face runs along the same edge twice",
+      loop: "the faces around a corner don't close into loops",
+      centre: "a face's plane passes through the centre",
+    }[lastDualRefusal];
+    infoDiv.textContent = why
+      ? "No dual: " + why
+      : "Can't compute a dual from this shape";
   }
 });
 

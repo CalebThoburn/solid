@@ -368,11 +368,3 @@ function truncationSource(verts, faces, colors) {
     solidified: true,
   };
 }
-
-// Do two polyhedra share any corner?
-function polyhedraSharePoint(a, b) {
-  let size = 0;
-  [...a.verts, ...b.verts].forEach((v) => (size = Math.max(size, v.length())));
-  const tol = Math.max(size * 1e-6, 1e-9);
-  return a.verts.some((p) => b.verts.some((q) => p.distanceTo(q) < tol));
-}

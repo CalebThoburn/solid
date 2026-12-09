@@ -64,6 +64,23 @@ function buildChildStrip(children) {
   childStrip.classList.toggle("hidden", children.length === 0);
 }
 
+// Whether a thumbnail already shows `shape` turned the way the main view
+// is (and with the same face settings); if not, notes that it soon will.
+function thumbUnchanged(holder, shape) {
+  const q = worldGroup.quaternion;
+  const same =
+    holder.drawnShape === shape &&
+    holder.drawnTransparent === settings.transparent &&
+    holder.drawnQuat &&
+    holder.drawnQuat.equals(q);
+  if (!same) {
+    holder.drawnShape = shape;
+    holder.drawnTransparent = settings.transparent;
+    holder.drawnQuat = q.clone();
+  }
+  return same;
+}
+
 // Called every frame from animate().
 function renderChildStrip() {
   if (!activeUniverse || multiverseOpen) return;
@@ -79,13 +96,10 @@ function renderChildStrip() {
     const text = preview && preview.pending ? "updating\u2026" : step.text;
     if (card.last.textContent !== text) card.last.textContent = text;
     card.last.classList.toggle("skipped", step.skipped && !preview);
-    drawThumb(
-      card.universe,
-      worldGroup.quaternion,
-      card.ctx,
-      card.canvas,
-      preview ? preview.shape : undefined,
-    );
+    // only redrawn when what it shows has changed (turned, or a new shape)
+    const shape = preview ? preview.shape : universeShape(card.universe);
+    if (thumbUnchanged(card, shape)) return;
+    drawThumb(card.universe, worldGroup.quaternion, card.ctx, card.canvas, shape);
   });
 }
 

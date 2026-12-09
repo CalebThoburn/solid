@@ -13,7 +13,28 @@
 // older shapes, where one corner ended up as two almost-identical
 // vertices) are treated as one point, then every copy gets the image of
 // the first copy in its group.
+// The search is the slow part of grouping faces, stellation maps and
+// reorder mode, and they often ask about the same points one after
+// another, so recent answers are kept (by the exact coordinates). The
+// lists returned are shared: read them, don't change them.
+const pointSymmetryCache = new Map();
+const POINT_SYMMETRIES_KEPT = 16;
 function findPointSetSymmetries(points) {
+  const key = points.map((q) => q.x + "," + q.y + "," + q.z).join(";");
+  const hit = pointSymmetryCache.get(key);
+  if (hit) {
+    pointSymmetryCache.delete(key); // most recently used last
+    pointSymmetryCache.set(key, hit);
+    return hit;
+  }
+  const perms = searchPointSetSymmetries(points);
+  pointSymmetryCache.set(key, perms);
+  while (pointSymmetryCache.size > POINT_SYMMETRIES_KEPT)
+    pointSymmetryCache.delete(pointSymmetryCache.keys().next().value);
+  return perms;
+}
+
+function searchPointSetSymmetries(points) {
   const bounds = boundsCentre(points);
   let extent = 0;
   points.forEach((q) => (extent = Math.max(extent, q.distanceTo(bounds))));
@@ -449,66 +470,6 @@ function reorderingName(count, sides, step) {
     );
   }
   return count + " " + (plain[sides] || sides + "-gons");
-}
-
-// Identifies a polyhedron by its geometry (corners rounded to 3
-// decimals, each face as a cycle) so the same shape isn't saved twice.
-function polyhedronSignature(verts, faces) {
-  const id = verts.map(
-    (v) => v.x.toFixed(3) + "," + v.y.toFixed(3) + "," + v.z.toFixed(3),
-  );
-  const cycle = (poly) => {
-    const ids = poly.map((i) => id[i]);
-    let best = null;
-    [ids, ids.slice().reverse()].forEach((seq) => {
-      let m = 0;
-      for (let i = 1; i < seq.length; i++) if (seq[i] < seq[m]) m = i;
-      const key = seq.slice(m).concat(seq.slice(0, m)).join(";");
-      if (best === null || key < best) best = key;
-    });
-    return best;
-  };
-  return faces.map(cycle).sort().join("|");
-}
-
-// Combines two polyhedra into one compound: all the corners and faces of
-// both, the second's face numbers shifted past the first's corners.
-// Puts two polyhedra together as one shape, with corners at the same
-// place merged into one - so where their edges line up they become
-// shared edges, and face sets that only together go all the way round
-// (e.g. 12 pentagrams and 10 hexagons on the same 30 points: the great
-// dodecahemicosahedron) form one closed shape.
-function joinPolyhedra(a, b) {
-  const joined = combinePolyhedra(a, b);
-  let size = 0;
-  joined.verts.forEach((v) => (size = Math.max(size, v.length())));
-  const tol = Math.max(size * 1e-6, 1e-9);
-  const verts = [];
-  const index = joined.verts.map((v) => {
-    let i = verts.findIndex((q) => q.distanceTo(v) < tol);
-    if (i < 0) {
-      verts.push(v.clone());
-      i = verts.length - 1;
-    }
-    return i;
-  });
-  return {
-    verts,
-    faces: joined.faces.map((f) => f.map((i) => index[i])),
-    colors: joined.colors,
-  };
-}
-
-function combinePolyhedra(a, b) {
-  const offset = a.verts.length;
-  return {
-    verts: [...a.verts.map((v) => v.clone()), ...b.verts.map((v) => v.clone())],
-    faces: [
-      ...a.faces.map((f) => f.slice()),
-      ...b.faces.map((f) => f.map((i) => i + offset)),
-    ],
-    colors: [...a.colors, ...b.colors],
-  };
 }
 
 function computeVertexOrbits(points) {

@@ -29,6 +29,7 @@ pinnedView.appendChild(pinRenderer.domElement);
 // little room under it, the view sits just left of the menu instead.
 const PIN_HEAD_H = 40; // the view's title row and padding
 const PIN_MIN_H = 170;
+const pinnedDrawn = {}; // what the pinned view last drew (see thumbUnchanged)
 function sizePinnedView() {
   const menu = document.getElementById("menu").getBoundingClientRect();
   const ratio = THUMB_W / THUMB_H;
@@ -43,7 +44,8 @@ function sizePinnedView() {
   }
   w = Math.round(w);
   const h = Math.round(w / ratio);
-  pinRenderer.setSize(w, h);
+  pinRenderer.setSize(w, h); // (clears it, so draw again)
+  pinnedDrawn.drawnShape = null;
   pinnedView.style.right = right + "px";
   // keep the children strip clear of the view
   document.documentElement.style.setProperty(
@@ -107,7 +109,10 @@ function renderPinnedView() {
   if (pinnedNote.textContent !== note) pinnedNote.textContent = note;
   pinnedView.classList.toggle("here", pinnedUniverse === activeUniverse);
 
-  const thumb = thumbFor(pinnedUniverse, preview ? preview.shape : undefined);
+  const shape = preview ? preview.shape : universeShape(pinnedUniverse);
+  if (thumbUnchanged(pinnedDrawn, shape) && pinnedDrawn.universe === pinnedUniverse) return;
+  pinnedDrawn.universe = pinnedUniverse;
+  const thumb = thumbFor(pinnedUniverse, shape);
   thumbHolder.clear();
   thumb.objects.forEach((o) => thumbHolder.add(o));
   thumbHolder.quaternion.copy(worldGroup.quaternion);
