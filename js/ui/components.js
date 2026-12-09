@@ -206,16 +206,31 @@ function faceTurns(verts, face) {
 // included, so groups don't change as they're switched - carries one
 // onto the other. Remembered per shape record.
 const faceGroupCache = new WeakMap();
-function faceGroupsOf(original) {
-  if (faceGroupCache.has(original)) return faceGroupCache.get(original);
-  const shape = materializedShape(original);
-  const result = { shape, groups: [] };
-  faceGroupCache.set(original, result);
-  if (!shape || shape.facePolygons.length === 0) return result;
-  const faces = shape.facePolygons;
-  const verts = shape.verts;
-  const hidden = shape.hiddenFaces || faces.map(() => false);
+// The groups themselves only depend on the points and faces, not on
+// which are switched on or their colours - so switching or colouring a
+// group (a new shape record each time) reuses them instead of searching
+// the symmetries again. Keyed by the geometry; the last few kept.
+const groupStructureCache = new Map();
+const GROUP_STRUCTURES_KEPT = 24;
 
+function geometryKey(verts, faces) {
+  return (
+    verts.map((v) => v.x.toFixed(6) + "," + v.y.toFixed(6) + "," + v.z.toFixed(6)).join(";") +
+    "|" +
+    faces.map((f) => f.join(",")).join(";")
+  );
+}
+
+// { lists: [face numbers per group], names, comps } for the geometry,
+// plus .tagged (the inventory's tags and edge kinds, see renderComponentList).
+function groupStructure(verts, faces) {
+  const key = geometryKey(verts, faces);
+  const cached = groupStructureCache.get(key);
+  if (cached) {
+    groupStructureCache.delete(key); // most recently used last
+    groupStructureCache.set(key, cached);
+    return cached;
+  }
   const index = new Map();
   faces.forEach((f, i) => index.set(faceCycleKey(f), i));
   let perms = [];
@@ -235,30 +250,47 @@ function faceGroupsOf(original) {
     faceMaps.push(map);
   });
   const { kindOf, count } = orbitsFromPerms(faces.length, faceMaps);
-
-  const members = Array.from({ length: count }, () => []);
-  kindOf.forEach((k, f) => members[k].push(f));
-  const names = new Map();
-  result.groups = members.map((list) => {
+  const lists = Array.from({ length: count }, () => []);
+  kindOf.forEach((k, f) => lists[k].push(f));
+  const seenNames = new Map();
+  const names = lists.map((list) => {
     const f0 = faces[list[0]];
     let name = reorderingName(list.length, f0.length, faceTurns(verts, f0));
-    const seen = names.get(name) || 0;
-    names.set(name, seen + 1);
+    const seen = seenNames.get(name) || 0;
+    seenNames.set(name, seen + 1);
     if (seen) name += " (" + (seen + 1) + ")";
+    return name;
+  });
+  const comps = lists.map((list, g) => {
     const groupFaces = list.map((f) => faces[f]);
+    return { name: names[g], verts, faces: groupFaces, closed: facesFormClosedSurface(groupFaces) };
+  });
+  const structure = { lists, names, comps, tagged: null };
+  groupStructureCache.set(key, structure);
+  while (groupStructureCache.size > GROUP_STRUCTURES_KEPT)
+    groupStructureCache.delete(groupStructureCache.keys().next().value);
+  return structure;
+}
+
+function faceGroupsOf(original) {
+  if (faceGroupCache.has(original)) return faceGroupCache.get(original);
+  const shape = materializedShape(original);
+  const result = { shape, groups: [], structure: null };
+  faceGroupCache.set(original, result);
+  if (!shape || shape.facePolygons.length === 0) return result;
+  const hidden = shape.hiddenFaces;
+  const structure = groupStructure(shape.verts, shape.facePolygons);
+  result.structure = structure;
+  result.groups = structure.lists.map((list, g) => {
     const colors = list.map((f) => shape.faceColors[f] || null);
     return {
       faces: list,
-      name,
-      on: list.some((f) => !hidden[f]),
+      name: structure.names[g],
+      on: !hidden || list.some((f) => !hidden[f]),
+      // some faces switched off one by one (right-click), some still on
+      partial: !!hidden && list.some((f) => hidden[f]) && list.some((f) => !hidden[f]),
       color: colors.every((c) => c === colors[0]) ? colors[0] : undefined,
-      comp: {
-        name,
-        on: list.some((f) => !hidden[f]),
-        verts,
-        faces: groupFaces,
-        closed: facesFormClosedSurface(groupFaces),
-      },
+      comp: structure.comps[g],
     };
   });
   return result;
@@ -275,7 +307,7 @@ function inventoryBusy() {
 function setGroupsShown(groups, on) {
   if (inventoryBusy()) return;
   const { shape } = faceGroupsOf(currentShape());
-  const todo = groups.filter((g) => g.on !== on);
+  const todo = groups.filter((g) => (on ? !g.on || g.partial : g.on));
   if (!todo.length) return;
   perform({
     type: "showFaces",
@@ -314,18 +346,23 @@ function colorGroup(group, hex) {
 
 function renderComponentList() {
   componentList.innerHTML = "";
-  const { shape, groups } = activeUniverse
+  const { shape, groups, structure } = activeUniverse
     ? faceGroupsOf(currentShape())
-    : { groups: [] };
+    : { groups: [], structure: null };
   const shown = groups.filter((g) => g.on).length;
   componentsCount.textContent =
     "(" + (shown === groups.length ? groups.length : shown + "/" + groups.length) + ")";
   componentsEmpty.style.display = groups.length ? "none" : "block";
-  showAllBtn.disabled = shown === groups.length;
+  showAllBtn.disabled = shown === groups.length && !groups.some((g) => g.partial);
   hideAllBtn.disabled = shown === 0;
   removeHiddenBtn.disabled = shown === groups.length || shown === 0;
   const groupOf = new Map(groups.map((g) => [g.comp, g]));
-  const tagged = taggedComponents(groups.map((g) => g.comp));
+  // tags only depend on the geometry, so they're kept with it
+  let tagged;
+  if (structure) {
+    if (!structure.tagged) structure.tagged = taggedComponents(structure.comps);
+    tagged = structure.tagged;
+  } else tagged = taggedComponents([]);
   currentEdgeKinds = tagged.kinds;
   renderEdgeKindButtons();
   renderEdgeBars();
@@ -339,9 +376,15 @@ function renderComponentList() {
     const toggle = document.createElement("input");
     toggle.type = "checkbox";
     toggle.checked = group.on;
-    toggle.title = group.on ? "Switch these faces off" : "Switch these faces on";
+    toggle.indeterminate = group.partial; // some faces switched off by right-click
+    toggle.title = group.partial
+      ? "Some of these faces are switched off: switch them all back on"
+      : group.on
+        ? "Switch these faces off"
+        : "Switch these faces on";
     toggle.addEventListener("change", () => {
-      setGroupsShown([group], toggle.checked);
+      // a partly-on group comes back whole
+      setGroupsShown([group], group.partial ? true : toggle.checked);
       toggle.checked = groupOf.get(comp).on; // if it couldn't change
     });
     const name = document.createElement("label");

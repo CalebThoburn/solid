@@ -55,12 +55,17 @@ window.addEventListener("mousemove", (e) => {
 });
 
 window.addEventListener("mouseup", (e) => {
-  if (isDragging && !dragMoved) {
+  if (isDragging && !dragMoved && e.button === 2) {
+    tryHideFaceAt(e.clientX, e.clientY);
+  } else if (isDragging && !dragMoved) {
     if (mode === "custom") trySelectPointAt(e.clientX, e.clientY);
     else if (painting) tryPaintFaceAt(e.clientX, e.clientY);
   }
   isDragging = false;
 });
+
+// Right-click switches a face off, so no browser menu on the shape
+renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // Touch support (single-finger drag to rotate, tap to select)
 let lastTouchX = 0;

@@ -110,8 +110,10 @@ function materializeNamedSolid() {
   return true;
 }
 
-function tryPaintFaceAt(clientX, clientY) {
-  if (mode === "custom" || truncating || stellActive) return;
+// The face under the pointer (its number in currentFacePolygons), or
+// -1. A named solid is first turned into its polygon faces, so the
+// number means the same as everywhere else.
+function faceIndexAt(clientX, clientY) {
   const rect = renderer.domElement.getBoundingClientRect();
   mouseNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   mouseNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -119,21 +121,46 @@ function tryPaintFaceAt(clientX, clientY) {
   scene.updateMatrixWorld(true);
 
   let mesh = faceMeshObjects.find((o) => o.isMesh);
-  if (!mesh || raycaster.intersectObject(mesh).length === 0) return;
+  if (!mesh || raycaster.intersectObject(mesh).length === 0) return -1;
 
   if (!currentFacePolygons) {
-    if (!materializeNamedSolid()) return;
+    if (!materializeNamedSolid()) return -1;
     scene.updateMatrixWorld(true);
     mesh = faceMeshObjects.find((o) => o.isMesh);
-    if (!mesh) return;
+    if (!mesh) return -1;
   }
 
   const hits = raycaster.intersectObject(mesh);
-  if (hits.length === 0) return;
+  if (hits.length === 0) return -1;
   const fi = mesh.geometry.userData.triFace[hits[0].faceIndex];
-  if (fi === undefined || faceColors[fi] === paintColor) return;
+  return fi === undefined ? -1 : fi;
+}
+
+function tryPaintFaceAt(clientX, clientY) {
+  if (mode === "custom" || truncating || stellActive) return;
+  const fi = faceIndexAt(clientX, clientY);
+  if (fi < 0 || faceColors[fi] === paintColor) return;
   rememberColor(paintColor);
   perform({ type: "paint", face: fi, color: paintColor });
+}
+
+// Right-click: switch off just the face under the pointer (it stays in
+// its inventory group, which then shows as partly on).
+function tryHideFaceAt(clientX, clientY) {
+  if (mode === "custom" || truncating || stellActive) return;
+  const fi = faceIndexAt(clientX, clientY);
+  if (fi < 0) return;
+  if (
+    perform({
+      type: "showFaces",
+      faces: [fi],
+      on: false,
+      faceCount: currentFacePolygons.length,
+      name: "a face",
+    })
+  )
+    infoDiv.textContent =
+      "Switched one face off \u00b7 its inventory group's checkbox brings it back";
 }
 
 setPaintColor(paintColor);
