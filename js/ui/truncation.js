@@ -78,7 +78,7 @@ function baseTruncationKnots(depths) {
     { pos: 0, t: 0, snap: true },
     { pos: 50 * TRUNC_STEPS, t: depths.truncate, preset: "uniform", snap: true },
     { pos: 100 * TRUNC_STEPS, t: 0.5, snap: true },
-    { pos: TRUNC_DEGENERATE, t: 1 },
+    { pos: TRUNC_DEGENERATE, t: 1, snap: true },
     quasi
       ? { pos: 200 * TRUNC_STEPS, t: quasi, preset: "quasiUniform", snap: true }
       : { pos: 200 * TRUNC_STEPS, t: far },
@@ -125,15 +125,19 @@ function closeTruncationPanel(restoreView) {
 
 function updateTruncationPreview() {
   let pos = Number(truncSlider.value);
-  const snap = truncKnots.find(
-    (k) => k.snap && k.pos !== pos && Math.abs(k.pos - pos) <= TRUNC_SNAP,
-  );
-  if (snap) {
+  // the nearest snapping point, if one is close enough (the nearest, so
+  // snapping points close together can each be reached)
+  let snap = null;
+  truncKnots.forEach((k) => {
+    if (!k.snap || Math.abs(k.pos - pos) > TRUNC_SNAP) return;
+    if (!snap || Math.abs(k.pos - pos) < Math.abs(snap.pos - pos)) snap = k;
+  });
+  if (snap && snap.pos !== pos) {
     pos = snap.pos;
     truncSlider.value = pos;
   }
   const { t, preset, merge } = truncationAt(pos);
-  truncApply.disabled = pos === 0 || pos === TRUNC_DEGENERATE;
+  truncApply.disabled = pos === 0;
 
   if (pos === 0) {
     truncLabel.textContent = "No truncation";
@@ -143,7 +147,8 @@ function updateTruncationPreview() {
   }
   if (pos === TRUNC_DEGENERATE) {
     truncLabel.textContent =
-      "Cut reaches the far corners (t = 1): every edge collapses";
+      "Cut reaches the far corners (t = 1)" +
+      (merge ? " \u00b7 " + merge + " points meet" : "");
   } else {
     truncLabel.textContent =
       truncationName(t, preset, false) +
@@ -219,11 +224,11 @@ truncCancel.addEventListener("click", () => closeTruncationPanel(true));
 truncApply.addEventListener("click", () => {
   if (!truncating) return;
   const pos = Number(truncSlider.value);
-  if (pos === 0 || pos === TRUNC_DEGENERATE) return;
+  if (pos === 0) return;
   const { t, preset } = truncationAt(pos);
   const result = truncatePolyhedron(truncSource.verts, truncSource.faces, t);
-  if (result.error) {
-    infoDiv.textContent = "Can't truncate: " + result.error;
+  if (result.error || result.faces.length === 0) {
+    infoDiv.textContent = "Can't truncate: " + (result.error || "nothing is left");
     return;
   }
   rememberColor(paintColor);

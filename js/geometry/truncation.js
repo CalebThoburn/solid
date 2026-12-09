@@ -139,7 +139,7 @@ function truncatePolyhedron(vertices, rawFaces, t) {
 
   // Cut points that land in the same place (at depths where the cuts
   // meet: see truncationMergeDepths) are one point.
-  const merged = mergeCoincidentPoints(points, size * 1e-7);
+  const merged = mergeCoincidentPoints(points, size * 1e-6);
   const newFaces = [];
   const origin = [];
   rawFaces2.forEach((raw, i) => {
