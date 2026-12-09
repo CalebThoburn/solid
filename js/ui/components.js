@@ -16,7 +16,6 @@ const showAllBtn = document.getElementById("showAllBtn");
 const hideAllBtn = document.getElementById("hideAllBtn");
 const removeHiddenBtn = document.getElementById("removeHiddenBtn");
 let allReorderToken = 0;
-let reorderBacklog = null; // search results waiting to be added, a batch per press
 let pendingExtraFaces = []; // reordering faces waiting to join the shape (switched off) when reorder mode ends
 let pendingExtraColors = [];
 
@@ -398,30 +397,20 @@ removeHiddenBtn.addEventListener("click", () => {
   });
 });
 
-// Adds the next batch of the stored search results to the faces that
-// join the shape, switched off, when reorder mode ends - each becomes a
-// group in the inventory. A big shape can have thousands of (mostly
-// open) reorderings, so they come 100 at a time; press again for more.
-function addReorderingBatch() {
-  const BATCH = 100;
-  const bl = reorderBacklog;
-  if (!bl) return;
-  if (bl.next >= bl.results.length) {
-    infoDiv.textContent =
-      "Every uniform reordering of these points has already been added";
-    return;
-  }
+// Adds every uniform reordering found to the shape as switched-off
+// groups and leaves reorder mode, so they show up in the inventory at
+// once (any faces built by hand become the shape, as on a normal exit).
+function addAllReorderings(results) {
   const colour = paintColor;
   const seen = new Set(pendingExtraFaces.concat(pendingFacePolygons).map(faceCycleKey));
   (currentFacePolygons || []).forEach((f) => seen.add(faceCycleKey(f)));
   let added = 0,
     already = 0;
-  while (bl.next < bl.results.length && added < BATCH) {
-    const res = bl.results[bl.next++];
+  results.forEach((res) => {
     const fresh = res.faces.filter((f) => !seen.has(faceCycleKey(f)));
     if (!fresh.length) {
       already++;
-      continue;
+      return;
     }
     fresh.forEach((f) => {
       seen.add(faceCycleKey(f));
@@ -429,18 +418,15 @@ function addReorderingBatch() {
       pendingExtraColors.push(colour);
     });
     added++;
-  }
-  const left = bl.results.length - bl.next;
+  });
+  reorderBtn.click(); // exit reorder mode (see menu.js)
   infoDiv.textContent =
     "Added " +
     added +
     " uniform reordering" +
     (added === 1 ? "" : "s") +
-    " (closed ones first): they join the inventory, switched off, when you exit reorder mode" +
-    (already ? ", " + already + " already there" : "") +
-    (left > 0
-      ? " \u00b7 " + left + " more - press again for the next batch"
-      : " \u00b7 that's all of them");
+    " to the inventory, switched off" +
+    (already ? " (" + already + " already there)" : "");
 }
 
 // Searches for every uniform reordering of the points (see
@@ -451,10 +437,6 @@ allReorderBtn.addEventListener("click", () => {
   if (!symmetryPerms || symmetryPerms.length <= 1) {
     infoDiv.textContent =
       "These points have no symmetry, so there are no uniform reorderings to add";
-    return;
-  }
-  if (reorderBacklog) {
-    addReorderingBatch();
     return;
   }
   const token = ++allReorderToken;
@@ -485,8 +467,7 @@ allReorderBtn.addEventListener("click", () => {
       infoDiv.textContent = "These points have no uniform reorderings";
       return;
     }
-    reorderBacklog = { points, results: sorted, next: 0 };
-    addReorderingBatch();
+    addAllReorderings(sorted);
   }
   function slice() {
     if (token !== allReorderToken || mode !== "custom") {

@@ -71,7 +71,6 @@ reorderBtn.addEventListener("click", () => {
     pendingFacePolygons = [];
     pendingFaceColors = [];
     lastUserFace = null;
-    reorderBacklog = null;
     pendingExtraFaces = [];
     pendingExtraColors = [];
     clearAllSelectionHighlights();
