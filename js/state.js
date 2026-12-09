@@ -79,6 +79,7 @@ function clearFaceMeshObjects() {
 
 function setFaceGeometry(geometry) {
   clearFaceMeshObjects();
+  clearEdgeBars(); // they belong to the shape itself, not previews
   if (!geometry || geometry.attributes.position.count === 0) return;
 
   const material = faceMaterial();

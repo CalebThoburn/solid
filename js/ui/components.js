@@ -15,6 +15,10 @@ const componentsCount = document.getElementById("componentsCount");
 const showAllBtn = document.getElementById("showAllBtn");
 const hideAllBtn = document.getElementById("hideAllBtn");
 const removeHiddenBtn = document.getElementById("removeHiddenBtn");
+const edgeKindBar = document.getElementById("edgeKindBar");
+let shownEdgeKinds = new Set(); // letters of the kinds of edge drawn as bars
+let currentEdgeKinds = []; // the kinds of edge on the current shape (see taggedComponents)
+let edgeBarObjects = [];
 let allReorderToken = 0;
 let pendingExtraFaces = []; // reordering faces waiting to join the shape (switched off) when reorder mode ends
 let pendingExtraColors = [];
@@ -45,10 +49,8 @@ function polyhedronCounts(comp) {
 // box: two edges are the same kind when they're the same length and
 // their midpoints are the same distance from the centre (on a
 // symmetric set of points, edges the symmetry carries onto each other).
-// So components on the same points with the same kinds of edge can be
-// spotted at a glance; the box is sorted by them, and a component also
-// lists the others that would close it up - every edge then in exactly
-// two faces (e.g. 12 pentagrams + 10 hexagons on the same 30 points).
+// So groups with the same kinds of edge can be spotted at a glance; the
+// inventory is sorted by them.
 // Edges are compared by where their ends are, so components saved from
 // different shapes still match up.
 // ---------------------------------------------------------------
@@ -58,6 +60,7 @@ function componentEdgeUse(comp) {
   const keys = comp.verts.map(pointKey);
   const use = new Map(); // edge -> how many faces meet there
   const kind = new Map(); // edge -> its kind (length and midpoint radius)
+  const ends = new Map(); // edge -> its two end points
   comp.faces.forEach((f) =>
     f.forEach((a, i) => {
       const b = f[(i + 1) % f.length];
@@ -68,6 +71,7 @@ function componentEdgeUse(comp) {
       if (!kind.has(key)) {
         const p = comp.verts[a],
           q = comp.verts[b];
+        ends.set(key, [p, q]);
         kind.set(key, {
           length: p.distanceTo(q),
           radius: p.clone().add(q).multiplyScalar(0.5).length(),
@@ -77,22 +81,14 @@ function componentEdgeUse(comp) {
   );
   comp.edgeUse = use;
   comp.edgeKind = kind;
+  comp.edgeEnds = ends;
   return use;
 }
 
 const EDGE_TAG_COLORS = ["#5ec8ff", "#e0a030", "#9be07a", "#e05a8a", "#b48cff", "#ffd166", "#5fd3c4", "#ff8a65"];
 
-// Would adding b to a leave every edge in exactly two faces?
-function componentsClose(a, b) {
-  const ua = componentEdgeUse(a),
-    ub = componentEdgeUse(b);
-  for (const [k, c] of ua) if (c + (ub.get(k) || 0) !== 2) return false;
-  for (const [k, c] of ub) if (!ua.has(k) && c !== 2) return false;
-  return true;
-}
-
 // Groups in display order, each with
-//   { comp, tags: [{ letter, color, faces }], closesWith }
+//   { comp, tags: [{ letter, color, faces }] }
 function taggedComponents(components) {
   components.forEach(componentEdgeUse);
   // Every kind of edge in the box, lettered shortest first.
@@ -128,21 +124,23 @@ function taggedComponents(components) {
     const list = Array.from(tags.values()).sort((x, y) => x.order - y.order || x.faces - y.faces);
     return { comp, tags: list, sortKey: list.map((t) => t.letter + t.faces).join(" ") };
   });
-  const isClosed = (c) => Array.from(c.edgeUse.values()).every((n) => n === 2);
-  entries.forEach((e) => {
-    // partners share at least one edge, so look among those
-    e.closesWith = isClosed(e.comp)
-      ? []
-      : components.filter(
-          (other) =>
-            other !== e.comp &&
-            Array.from(other.edgeUse.keys()).some((k) => e.comp.edgeUse.has(k)) &&
-            componentsClose(e.comp, other),
-        );
+  // every edge of each kind, once, and which of them are on a group
+  // that's switched on (comp.on)
+  kinds.forEach((k) => {
+    k.edges = new Map();
+    k.shown = new Map();
   });
+  components.forEach((c) =>
+    c.edgeKind.forEach((ek, edge) => {
+      const k = kindOf(ek);
+      k.edges.set(edge, c.edgeEnds.get(edge));
+      if (c.on !== false) k.shown.set(edge, c.edgeEnds.get(edge));
+    }),
+  );
   // Sorted by kinds of edge (then faces at each), so components on the
   // same edges sit together; ties keep the order they were added in.
   const kindsKey = (e) => e.tags.map((t) => String.fromCharCode(65 + t.order)).join("");
+  entries.kinds = kinds;
   return entries.sort(
     (x, y) =>
       (kindsKey(x) < kindsKey(y) ? -1 : kindsKey(x) > kindsKey(y) ? 1 : 0) ||
@@ -230,6 +228,7 @@ function faceGroupsOf(original) {
       color: colors.every((c) => c === colors[0]) ? colors[0] : undefined,
       comp: {
         name,
+        on: list.some((f) => !hidden[f]),
         verts,
         faces: groupFaces,
         closed: facesFormClosedSurface(groupFaces),
@@ -300,7 +299,11 @@ function renderComponentList() {
   hideAllBtn.disabled = shown === 0;
   removeHiddenBtn.disabled = shown === groups.length || shown === 0;
   const groupOf = new Map(groups.map((g) => [g.comp, g]));
-  taggedComponents(groups.map((g) => g.comp)).forEach(({ comp, tags: edgeTags, closesWith }) => {
+  const tagged = taggedComponents(groups.map((g) => g.comp));
+  currentEdgeKinds = tagged.kinds;
+  renderEdgeKindButtons();
+  renderEdgeBars();
+  tagged.forEach(({ comp, tags: edgeTags }) => {
     const group = groupOf.get(comp);
     const row = document.createElement("div");
     row.className = "compRow" + (group.on ? "" : " off");
@@ -367,15 +370,85 @@ function renderComponentList() {
         { color: t.color, borderColor: t.color },
       ),
     );
-    if (closesWith.length)
-      tag(
-        "closes with " + closesWith.map((c) => c.name).join(", "),
-        "Switching on just this and one of these leaves every edge in exactly two faces: a closed shape",
-      ).classList.add("closes");
     row.appendChild(head);
     row.appendChild(meta);
     row.appendChild(tags);
     componentList.appendChild(row);
+  });
+}
+
+// ---------------------------------------------------------------
+// Edge bars: a button per kind of edge (A, B, C... as in the tags)
+// above the inventory. Switching one on draws every edge of that kind,
+// on the groups that are switched on, as a bar in the kind's colour.
+// ---------------------------------------------------------------
+function renderEdgeKindButtons() {
+  edgeKindBar.innerHTML = "";
+  edgeKindBar.style.display = currentEdgeKinds.length ? "flex" : "none";
+  currentEdgeKinds.forEach((k) => {
+    const b = document.createElement("button");
+    const on = shownEdgeKinds.has(k.letter);
+    b.className = "edgeKindBtn" + (on ? " on" : "");
+    b.textContent = k.letter;
+    b.style.borderColor = k.color;
+    if (on) b.style.background = k.color;
+    else b.style.color = k.color;
+    b.title =
+      (on ? "Hide" : "Show") +
+      " the edges of kind " +
+      k.letter +
+      " as bars (" +
+      k.shown.size +
+      " shown of " +
+      k.edges.size +
+      " · length " +
+      k.length.toFixed(3) +
+      ")";
+    b.addEventListener("click", () => {
+      if (shownEdgeKinds.has(k.letter)) shownEdgeKinds.delete(k.letter);
+      else shownEdgeKinds.add(k.letter);
+      renderEdgeKindButtons();
+      renderEdgeBars();
+    });
+    edgeKindBar.appendChild(b);
+  });
+}
+
+function clearEdgeBars() {
+  edgeBarObjects.forEach((obj) => {
+    shapeGroup.remove(obj);
+    obj.geometry.dispose();
+    obj.material.dispose();
+  });
+  edgeBarObjects = [];
+}
+
+function renderEdgeBars() {
+  clearEdgeBars();
+  const kinds = currentEdgeKinds.filter((k) => shownEdgeKinds.has(k.letter) && k.shown.size);
+  if (!kinds.length) return;
+  if (mode === "custom" || truncating || stellActive) return; // previews have their own edges
+  const radius = Math.max(shapeSize(currentVerts), 1e-3) * 0.018;
+  const up = new THREE.Vector3(0, 1, 0);
+  const m = new THREE.Matrix4(),
+    q = new THREE.Quaternion(),
+    scale = new THREE.Vector3();
+  kinds.forEach((k) => {
+    const geo = new THREE.CylinderGeometry(radius, radius, 1, 10, 1);
+    const mat = new THREE.MeshPhongMaterial({ color: k.color, shininess: 60 });
+    const bars = new THREE.InstancedMesh(geo, mat, k.shown.size);
+    let i = 0;
+    k.shown.forEach(([p, r]) => {
+      const dir = r.clone().sub(p);
+      const len = dir.length();
+      q.setFromUnitVectors(up, dir.divideScalar(len || 1));
+      scale.set(1, len, 1);
+      m.compose(p.clone().add(r).multiplyScalar(0.5), q, scale);
+      bars.setMatrixAt(i++, m);
+    });
+    bars.instanceMatrix.needsUpdate = true;
+    shapeGroup.add(bars);
+    edgeBarObjects.push(bars);
   });
 }
 

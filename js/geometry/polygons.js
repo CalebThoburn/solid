@@ -215,4 +215,5 @@ function renderCurrentShape() {
       hiddenFaces: currentHiddenFaces,
     }),
   );
+  renderEdgeBars();
 }

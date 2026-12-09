@@ -304,11 +304,6 @@ body {
   padding: 0 5px;
   white-space: nowrap;
 }
-.compTag.closes {
-  color: #9be07a;
-  border-color: #3d6b33;
-  white-space: normal;
-}
 .compMeta {
   color: #8a94a8;
   font-size: 11px;
@@ -409,6 +404,10 @@ body.painting canvas:active {
 #truncTicks span.uniform {
   background: #5ec8ff;
   height: 7px;
+}
+#truncTicks span.merge {
+  background: #ffd166;
+  height: 5px;
 }
 #truncEnds {
   display: flex;
@@ -963,4 +962,31 @@ canvas:active {
   display: block;
   border-radius: 7px;
   background: #0b0e14;
+}
+
+/* options that belong to the button above them (reorder mode) */
+#menu button.subOption {
+  margin-left: 14px;
+  width: calc(100% - 14px);
+  font-size: 12px;
+  border-left: 2px solid #3a4a63;
+}
+
+#edgeKindBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.edgeKindBtn {
+  min-width: 26px;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #151b28;
+  border: 1px solid;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.edgeKindBtn.on {
+  color: #10141d;
 }

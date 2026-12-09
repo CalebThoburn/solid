@@ -43,8 +43,33 @@ function truncationName(t, preset, verb) {
   return verb ? "Quasitruncate" : "Quasitruncation";
 }
 
-// The slider's landmarks for the shape being truncated.
-function truncationKnots(depths) {
+// The slider's landmarks for the shape being truncated, plus a snapping
+// point at every depth where cut points meet and become one (merges:
+// see truncationMergeDepths). A merge gets its own knot at the slider
+// position where it falls, so it's reached exactly.
+function truncationKnots(depths, verts, faces) {
+  const knots = baseTruncationKnots(depths);
+  const first = knots[0],
+    last = knots[knots.length - 1];
+  truncationMergeDepths(verts, faces, first.t, last.t).forEach((m) => {
+    // where t = m.t falls on the slider as it is
+    const i = knots.findIndex((k, n) => n + 1 < knots.length && m.t <= knots[n + 1].t);
+    if (i < 0) return;
+    const a = knots[i],
+      b = knots[i + 1];
+    if (Math.abs(m.t - a.t) < 1e-6 || Math.abs(m.t - b.t) < 1e-6) {
+      const k = Math.abs(m.t - a.t) < 1e-6 ? a : b;
+      k.merge = m.points; // a landmark that's also a merge
+      return;
+    }
+    const pos = Math.round(a.pos + ((m.t - a.t) / (b.t - a.t)) * (b.pos - a.pos));
+    if (pos <= a.pos || pos >= b.pos) return; // too close to a landmark to tell apart
+    knots.splice(i + 1, 0, { pos, t: m.t, snap: true, merge: m.points });
+  });
+  return knots;
+}
+
+function baseTruncationKnots(depths) {
   const quasi = depths.quasi !== null && depths.quasi > 1.01 ? depths.quasi : null;
   const far = quasi || 2;
   return [
@@ -65,8 +90,8 @@ function truncationAt(pos) {
     const a = truncKnots[i],
       b = truncKnots[i + 1];
     if (pos <= b.pos) {
-      if (pos === a.pos) return { t: a.t, preset: a.preset };
-      if (pos === b.pos) return { t: b.t, preset: b.preset };
+      if (pos === a.pos) return { t: a.t, preset: a.preset, merge: a.merge };
+      if (pos === b.pos) return { t: b.t, preset: b.preset, merge: b.merge };
       return { t: a.t + ((pos - a.pos) / (b.pos - a.pos)) * (b.t - a.t) };
     }
   }
@@ -83,6 +108,7 @@ function renderTruncationTicks() {
     const tick = document.createElement("span");
     tick.style.left = ((k.pos - min) / (max - min)) * 100 + "%";
     if (k.preset) tick.className = "uniform";
+    else if (k.merge) tick.className = "merge";
     truncTicks.appendChild(tick);
   });
 }
@@ -105,7 +131,7 @@ function updateTruncationPreview() {
     pos = snap.pos;
     truncSlider.value = pos;
   }
-  const { t, preset } = truncationAt(pos);
+  const { t, preset, merge } = truncationAt(pos);
   truncApply.disabled = pos === 0 || pos === TRUNC_DEGENERATE;
 
   if (pos === 0) {
@@ -119,7 +145,10 @@ function updateTruncationPreview() {
       "Cut reaches the far corners (t = 1): every edge collapses";
   } else {
     truncLabel.textContent =
-      truncationName(t, preset, false) + " · depth " + t.toFixed(3);
+      truncationName(t, preset, false) +
+      " · depth " +
+      t.toFixed(3) +
+      (merge ? " · " + merge + " points meet" : "");
   }
   const result = truncatePolyhedron(truncSource.verts, truncSource.faces, t);
   if (result.error) {
@@ -168,7 +197,11 @@ truncBtn.addEventListener("click", () => {
   if (src.solidified)
     infoDiv.textContent =
       "This shape's faces overlap, so it's truncated as the solid it encloses";
-  truncKnots = truncationKnots(uniformTruncationDepths(src.verts, src.faces));
+  truncKnots = truncationKnots(
+    uniformTruncationDepths(src.verts, src.faces),
+    src.verts,
+    src.faces,
+  );
   renderTruncationTicks();
   truncSource = { verts: src.verts, faces: src.faces };
   truncColors = src.colors;

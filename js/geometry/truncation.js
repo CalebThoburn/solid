@@ -117,8 +117,8 @@ function truncatePolyhedron(vertices, rawFaces, t) {
     return idx;
   }
 
-  const newFaces = [];
-  const origin = []; // original face index each new face came from (-1 = new corner face)
+  const rawFaces2 = [];
+  const rawOrigin = []; // original face index each new face came from (-1 = new corner face)
   faces.forEach((poly, fi) => {
     const n = poly.length;
     const out = [];
@@ -127,26 +127,117 @@ function truncatePolyhedron(vertices, rawFaces, t) {
       const b = poly[(i + 1) % n];
       out.push(cut(a, b), cut(b, a));
     }
-    const clean = out.filter(
-      (idx, i) => idx !== out[(i - 1 + out.length) % out.length],
-    );
-    if (clean.length >= 3) {
-      newFaces.push(clean);
-      origin.push(fi);
-    }
+    rawFaces2.push(out);
+    rawOrigin.push(fi);
   });
   for (let v = 0; v < vertices.length; v++) {
     if (rings[v].length >= 3) {
-      newFaces.push(rings[v].map((u) => cut(v, u)));
-      origin.push(-1);
+      rawFaces2.push(rings[v].map((u) => cut(v, u)));
+      rawOrigin.push(-1);
     }
   }
 
+  // Cut points that land in the same place (at depths where the cuts
+  // meet: see truncationMergeDepths) are one point.
+  const merged = mergeCoincidentPoints(points, size * 1e-7);
+  const newFaces = [];
+  const origin = [];
+  rawFaces2.forEach((raw, i) => {
+    const out = raw.map((idx) => merged.index[idx]);
+    const clean = out.filter((idx, k) => idx !== out[(k - 1 + out.length) % out.length]);
+    if (new Set(clean).size >= 3) {
+      newFaces.push(clean);
+      origin.push(rawOrigin[i]);
+    }
+  });
+
   return {
-    vertices: points,
-    faces: normalizeFaceWinding(points, newFaces),
+    vertices: merged.points,
+    faces: normalizeFaceWinding(merged.points, newFaces),
     origin,
   };
+}
+
+// Points within tol of each other made one: { points, index } with
+// index[i] = the merged point that point i became.
+function mergeCoincidentPoints(points, tol) {
+  const cell = Math.max(tol * 4, 1e-12);
+  const grid = new Map();
+  const out = [];
+  const index = points.map((p) => {
+    const cx = Math.floor(p.x / cell),
+      cy = Math.floor(p.y / cell),
+      cz = Math.floor(p.z / cell);
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++) {
+          const list = grid.get(cx + dx + "," + (cy + dy) + "," + (cz + dz));
+          if (!list) continue;
+          for (const j of list) if (out[j].distanceTo(p) < tol) return j;
+        }
+    out.push(p.clone());
+    const key = cx + "," + cy + "," + cz;
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(out.length - 1);
+    return out.length - 1;
+  });
+  return { points: out, index };
+}
+
+// Every depth of cut t (other than 0, where each corner's cuts are all
+// at the corner) at which two or more cut points land in the same
+// place and become one point, as [{ t, points }] in order of t, with
+// points = how many cut points meet somewhere at that depth. Each cut
+// point moves in a straight line as t changes (corner a's cut on edge
+// a-b is a + 2t(m - a), m the edge's rectified point as seen from a),
+// so two of them meet at most once: solve for when, and check that
+// they really do meet then.
+function truncationMergeDepths(vertices, rawFaces, tMin, tMax) {
+  const faces = normalizeFaceWinding(vertices, rawFaces);
+  if (!facesFormClosedSurface(faces)) return [];
+  const rings = [];
+  for (let v = 0; v < vertices.length; v++) {
+    rings[v] = cornerRing(v, faces);
+    if (rings[v] === null) return [];
+  }
+  const meet = rectifiedEdgePoints(vertices, faces, rings);
+  let size = 0;
+  vertices.forEach((v) => (size = Math.max(size, v.length())));
+  const tol = size * 1e-7;
+  // cut point = start + t * vel
+  const cuts = [];
+  rings.forEach((ring, a) =>
+    ring.forEach((b) => {
+      const start = vertices[a];
+      cuts.push({ a, start, vel: meet.get(a + ">" + b).clone().sub(start).multiplyScalar(2) });
+    }),
+  );
+  const found = []; // { t, pairs: Set of cut indices }
+  const dp = new THREE.Vector3(),
+    dv = new THREE.Vector3();
+  for (let i = 0; i < cuts.length; i++) {
+    for (let j = i + 1; j < cuts.length; j++) {
+      const p = cuts[i],
+        q = cuts[j];
+      if (p.a === q.a) continue; // cuts from one corner only meet at t = 0
+      dp.subVectors(p.start, q.start);
+      dv.subVectors(p.vel, q.vel);
+      const vv = dv.lengthSq();
+      if (vv < 1e-18) continue; // moving together: always apart
+      const t = -dp.dot(dv) / vv;
+      if (t <= tMin || t >= tMax || Math.abs(t) < 1e-6) continue;
+      if (dp.clone().addScaledVector(dv, t).length() > tol) continue;
+      let hit = found.find((f) => Math.abs(f.t - t) < 1e-6);
+      if (!hit) {
+        hit = { t, members: new Set() };
+        found.push(hit);
+      }
+      hit.members.add(i).add(j);
+    }
+  }
+  return found
+    .map((f) => ({ t: f.t, points: f.members.size }))
+    .sort((x, y) => x.t - y.t);
 }
 
 // The rectified point of every edge, as seen from each of its corners
