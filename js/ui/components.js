@@ -369,16 +369,21 @@ function renderComponentList() {
   shownEdgeKinds.forEach((l) => letters.has(l) || shownEdgeKinds.delete(l));
   renderEdgeKindButtons();
   renderEdgeBars();
-  // With kinds of edge switched on, only the groups with an edge of one
-  // of those kinds are listed (until the kinds are switched off again).
-  const listed = tagged.filter(
-    ({ tags }) => shownEdgeKinds.size === 0 || tags.some((t) => shownEdgeKinds.has(t.letter)),
-  );
+  // With kinds of edge switched on, only the groups with edges of every
+  // one of those kinds are listed (until the kinds are switched off again).
+  const listed = tagged.filter(({ tags }) => {
+    const has = new Set(tags.map((t) => t.letter));
+    return Array.from(shownEdgeKinds).every((l) => has.has(l));
+  });
   listedGroups = listed.map(({ comp }) => groupOf.get(comp));
   if (groups.length && !listed.length) {
     componentsEmpty.style.display = "block";
     componentsEmpty.textContent =
-      "No group has an edge of kind " + Array.from(shownEdgeKinds).sort().join(" or ") + ".";
+      (shownEdgeKinds.size === 1
+        ? "No group has an edge of kind "
+        : "No group has edges of all of kinds ") +
+      Array.from(shownEdgeKinds).sort().join(" and ") +
+      ".";
   } else componentsEmpty.textContent = EMPTY_INVENTORY_TEXT;
   showAllBtn.disabled = !listedGroups.some((g) => !g.on || g.partial);
   hideAllBtn.disabled = !listedGroups.some((g) => g.on);
@@ -553,6 +558,22 @@ removeHiddenBtn.addEventListener("click", () => {
   });
 });
 
+// A small notice in the middle of the screen while the page is busy
+// with something it can't break up.
+const busyNotice = document.getElementById("busyNotice");
+function showBusyNotice(text) {
+  busyNotice.querySelector(".busyText").textContent = text;
+  busyNotice.classList.remove("hidden");
+}
+function hideBusyNotice() {
+  busyNotice.classList.add("hidden");
+}
+// Runs fn once the browser has drawn the page as it is now (so a notice
+// just put up is on screen before fn holds the page up).
+function afterPaint(fn) {
+  requestAnimationFrame(() => setTimeout(fn, 0));
+}
+
 // Adds every uniform reordering found to the shape as switched-off
 // groups and leaves reorder mode, so they show up in the inventory at
 // once (any faces built by hand become the shape, as on a normal exit).
@@ -623,7 +644,23 @@ allReorderBtn.addEventListener("click", () => {
       infoDiv.textContent = "These points have no uniform reorderings";
       return;
     }
-    addAllReorderings(sorted);
+    // Adding them (grouping all the new faces, drawing the inventory)
+    // takes a while on big shapes and can't be split up, so put up a
+    // notice and let it show before starting.
+    showBusyNotice(
+      "Adding " +
+        sorted.length +
+        " uniform reordering" +
+        (sorted.length === 1 ? "" : "s") +
+        " to the inventory\u2026",
+    );
+    afterPaint(() => {
+      try {
+        if (mode === "custom") addAllReorderings(sorted); // unless reorder mode was left meanwhile
+      } finally {
+        hideBusyNotice();
+      }
+    });
   }
   function slice() {
     if (token !== allReorderToken || mode !== "custom") {
